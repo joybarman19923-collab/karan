@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Crash Game with Enhanced Auto Cashout & Auto Betting</title>
+  <style>
+    :root{--bg:#0b1220; --card:#111a2e; --muted:#7381a1; --text:#e6eeff; --accent:#63f0d8; --warn:#ff7b7b}
+    *{box-sizing:border-box}
+    body{margin:0; font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Ubuntu; background:radial-gradient(1200px 600px at 70% -20%, #1b2a4a 0%, #0b1220 50%, #090f19 100%); color:var(--text)}
+    .wrap{max-width:920px; margin:32px auto; padding:16px}
+    .header{display:flex; gap:12px; align-items:center; justify-content:space-between}
+    .title{font-size:clamp(20px,3vw,28px); font-weight:800; letter-spacing:.3px}
+    .balance{background:var(--card); padding:10px 14px; border-radius:16px; box-shadow:0 6px 20px rgba(0,0,0,.25)}
+    .grid{display:grid; grid-template-columns:1.2fr .8fr; gap:16px; margin-top:16px}
+    @media (max-width:760px){.grid{grid-template-columns:1fr}}
+    .card{background:var(--card); border:1px solid rgba(255,255,255,.06); padding:16px; border-radius:20px; box-shadow:0 10px 30px rgba(0,0,0,.25)}
+    .screen{position:relative; height:320px; background:linear-gradient(180deg, rgba(99,240,216,.08), transparent 40%), radial-gradient(600px 240px at 20% 20%, rgba(255,255,255,.05), transparent 70%); border-radius:16px; overflow:hidden; display:flex; align-items:center; justify-content:center}
+    .mult{font-size:clamp(36px,6vw,64px); font-weight:900; letter-spacing:.5px}
+    .status{position:absolute; top:10px; left:12px; font-size:13px; color:var(--muted)}
+    .crashed{color:var(--warn)}
+    .flying{color:var(--accent)}
+    .controls{display:grid; gap:12px}
+    .field{display:flex; flex-direction:column; gap:6px}
+    label{font-size:13px; color:var(--muted)}
+    input[type="number"], input[type="text"]{width:100%; padding:12px 14px; border-radius:12px; background:#0a1326; border:1px solid rgba(255,255,255,.08); color:var(--text); outline:none}
+    input[readonly]{opacity:.9}
+    .row{display:flex; gap:10px}
+    .row > *{flex:1}
+    .btn{padding:12px 14px; border-radius:14px; border:1px solid rgba(255,255,255,.12); background:#0e1a34; color:var(--text); font-weight:700; cursor:pointer; transition:.2s transform, .2s opacity}
+    .btn:hover{transform:translateY(-1px)}
+    .btn:disabled{opacity:.45; cursor:not-allowed; transform:none}
+    .btn-accent{background:linear-gradient(90deg, #27e1c1, #63f0d8); color:#06221b}
+    .btn-warn{background:linear-gradient(90deg, #ff9a9a, #ff7b7b); color:#3a0000}
+    .foot{font-size:12px; color:var(--muted); margin-top:8px}
+    .pill{display:inline-flex; gap:8px; align-items:center; padding:8px 12px; border-radius:999px; background:rgba(255,255,255,.06); margin-right:8px; font-size:12px}
+    .log{margin-top:16px; max-height:160px; overflow:auto; font-size:13px; background:#0a1326; border:1px solid rgba(255,255,255,.08); border-radius:12px; padding:10px}
+    .ok{color:#8ff8e6}
+    .bad{color:#ffb0b0}
+  </style>
+</head>
+<body>
+<div class="wrap">
+<div class="header">
+  <div class="title">🚀 Crash Game with Enhanced Auto Cashout & Auto Betting</div>
+  <div class="balance">Balance: <span id="balance">1000.00</span> 💰</div>
+</div>
+<div class="grid">
+<div class="card">
+  <div class="screen" id="screen">
+    <div class="status" id="status">Round idle</div>
+    <div class="mult" id="mult">1.00×</div>
+  </div>
+  <div style="display:flex; gap:8px; margin-top:10px">
+    <span class="pill">Round: <span id="roundId">0</span></span>
+    <span class="pill">Crash @ <span id="crashAt">—</span>×</span>
+    <span class="pill">Your Cashout: <span id="yourOut">—</span></span>
+  </div>
+  <div class="log" id="log"></div>
+</div>
+<div class="card">
+  <div class="controls">
+    <div class="field">
+      <label>Bet amount (৳)</label>
+      <input id="bet" type="number" min="1" step="1" value="50" />
+    </div>
+    <div class="field">
+      <label>Auto Cashout (×)</label>
+      <input id="auto" type="number" min="1" step="0.1" placeholder="e.g. 2.0" />
+    </div>
+    <div class="field">
+      <label>Auto Betting (Number of Rounds)</label>
+      <input id="autoBet" type="number" min="1" step="1" placeholder="e.g. 5" />
+    </div>
+    <div class="field">
+      <label>Potential Payout (৳)</label>
+      <input id="payout" type="text" readonly value="—" />
+    </div>
+    <div class="row">
+      <button id="start" class="btn btn-accent">Start Round</button>
+      <button id="cashout" class="btn btn-warn" disabled>Cash Out</button>
+    </div>
+    <div class="foot">ডেমো: কোনো আসল টাকা নয়। ক্র্যাশ পয়েন্ট র‌্যান্ডম।</div>
+  </div>
+</div>
+</div>
+</div>
+<script>
+const fmt = n => Number(n).toFixed(2);
+const el = id => document.getElementById(id);
+const balanceEl = el('balance');
+const roundIdEl = el('roundId');
+const multEl = el('mult');
+const statusEl = el('status');
+const crashAtEl = el('crashAt');
+const yourOutEl = el('yourOut');
+const logEl = el('log');
+const betInput = el('bet');
+const autoInput = el('auto');
+const autoBetInput = el('autoBet');
+const payoutInput = el('payout');
+const startBtn = el('start');
+const cashoutBtn = el('cashout');
+let balance = 1000, roundId=0, playing=false, crashed=false, cashed=false, crashPoint=0, currentMult=1.0, t0=0, raf=null, autoRounds=0;
+function updatePreview(){
+  const bet = +betInput.value||0;
+  const a = +autoInput.value;
+  payoutInput.value = a? fmt(bet*a) : '—';
+}
+betInput.addEventListener('input', updatePreview);
+autoInput.addEventListener('input', updatePreview);
+function sampleCrash(){
+  const u=Math.random();
+  const m=1/(1-u);
+  return Math.min(Math.max(m,1.01),50);
+}
+function log(line, good=false){
+  const p=document.createElement('div');
+  p.innerHTML=`<span class="${good?'ok':'bad'}">${line}</span>`;
+  logEl.prepend(p);
+}
+function setButtons(){
+  startBtn.disabled=playing;
+  cashoutBtn.disabled=!playing||crashed||cashed||currentMult<1.01;
+}
+function startRound(){
+  const bet = Math.floor(+betInput.value||0);
+  if(bet<1){alert('Bet must be at least 1'); return;}
+  if(bet>balance){alert('Insufficient balance'); return;}
+  roundId+=1; roundIdEl.textContent=roundId;
+  playing=true; crashed=false; cashed=false; currentMult=1.0;
+  crashPoint=sampleCrash(); crashAtEl.textContent='—'; yourOutEl.textContent='—';
+  statusEl.textContent='Taking off...'; statusEl.className='status flying';
+  balance-=bet; balanceEl.textContent=fmt(balance);
+  const k=0.78; t0=performance.now();
+  function tick(now){
+    const elapsed=(now-t0)/1000;
+    currentMult=Math.max(1, Math.exp(k*elapsed));
+    if(currentMult>=crashPoint){
+      currentMult=crashPoint; crashed=true; playing=false;
+      multEl.textContent=`${fmt(currentMult)}×`;
+      statusEl.textContent='Crashed!'; statusEl.className='status crashed';
+      crashAtEl.textContent=fmt(crashPoint);
+      setButtons(); log(`❌ Crashed at ${fmt(crashPoint)}×`);
+      autoRounds--; if(autoRounds>0) startRound();
+      return;
+    }
+    multEl.textContent=`${fmt(currentMult)}×`;
+    statusEl.textContent='Flying…';
+    const auto = +autoInput.value;
+    if(!isNaN(auto)&&auto>=1.01&&currentMult>=auto){ doCashout(); return; }
+    setButtons(); raf=requestAnimationFrame(tick);
+  }
+  setButtons(); raf=requestAnimationFrame(tick);
+}
+function doCashout(){
+  if(!playing||crashed||cashed) return;
+  const bet = Math.floor(+betInput.value||0);
+  const payout=bet*currentMult;
+  balance+=payout; balanceEl.textContent=fmt(balance);
+  yourOutEl.textContent=`${fmt(currentMult)}× (৳${fmt(payout)})`;
+  cashed=true; playing=false;
+  statusEl.textContent='Cashed out!'; statusEl.className='status';
+  crashAtEl.textContent=fmt(crashPoint);
+  setButtons(); log(`✅ Cashed out @ ${fmt(currentMult)}× — Won ৳${fmt(payout)}`,true);
+  if(raf) cancelAnimationFrame(raf);
+  autoRounds--; if(autoRounds>0) startRound();
+}
+startBtn.addEventListener('click', ()=>{ autoRounds = +autoBetInput.value||0; startRound(); });
+cashoutBtn.addEventListener('click', doCashout);
+updatePreview();
+</script>
+</body>
+</html>
